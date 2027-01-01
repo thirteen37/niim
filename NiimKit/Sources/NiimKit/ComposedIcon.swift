@@ -80,8 +80,9 @@ extension ComposedIcon {
         if let container, let shell = Self.outline(.icon(container), fonts: fonts).map({ Self.fillingLargeHoles(Self.fit($0, in: full)) }) {
             let edge = Self.stroke(shell, 2 * Self.line)
             let inside = shell.subtracting(filled ? edge : Self.stroke(shell, 2 * (Self.line + Self.gap)))
-            let opening = Self.opening(in: inside, aspect: art.boundingBoxOfPath.width / art.boundingBoxOfPath.height)
-            art = Self.place(art, symbol, in: opening)
+            let frame = Self.frame(art, symbol.content)
+            let opening = Self.opening(in: inside, aspect: frame.width / frame.height)
+            art = Self.place(art, symbol, frame, in: opening)
             art = filled ? shell.subtracting(art) : shell.intersection(edge).union(art)
         } else {
             art = Self.place(art, symbol, in: full)
@@ -105,7 +106,8 @@ extension ComposedIcon {
             case .bottomRight: CGPoint(x: b.maxX - inset, y: b.minY + inset)
             case .center: CGPoint(x: b.midX, y: b.midY)
             }
-            let placed = Self.place(mark, badge.part, in: CGRect(x: center.x - side / 2, y: center.y - side / 2, width: side, height: side))
+            let placed = Self.place(mark, badge.part, Self.frame(mark, badge.part.content),
+                                    in: CGRect(x: center.x - side / 2, y: center.y - side / 2, width: side, height: side))
             art = art.subtracting(placed.union(Self.stroke(placed, 2 * Self.gap))).union(placed)
         }
 
@@ -156,15 +158,47 @@ extension ComposedIcon {
         }
     }
 
-    /// Centred in `box` at the largest size that fits, then adjusted by `part`.
-    private static func place(_ path: CGPath, _ part: Part?, in box: CGRect) -> CGPath {
-        let b = path.boundingBoxOfPath
+    /// Centred in `box` by its `frame` or else its bounds, at the largest size that fits, then adjusted by `part`.
+    private static func place(_ path: CGPath, _ part: Part?, _ frame: CGRect? = nil, in box: CGRect) -> CGPath {
+        let b = frame ?? path.boundingBoxOfPath
         let scale = min(box.width / b.width, box.height / b.height) * (part?.scale ?? 1)
         var t = CGAffineTransform(translationX: box.midX + (part?.x ?? 0) * box.width, y: box.midY + (part?.y ?? 0) * box.height)
             .rotated(by: -(part?.rotation ?? 0) * .pi / 180)
             .scaledBy(x: scale, y: scale)
             .translatedBy(x: -b.midX, y: -b.midY)
         return path.copy(using: &t) ?? path
+    }
+
+    /// What to centre: a drawing's bounds, widened for text so its middle is nearer the bulk of the ink.
+    /// By its bounds alone a 1 looks too far right; by its ink alone an L does.
+    static func frame(_ path: CGPath, _ content: Content) -> CGRect {
+        let b = path.boundingBoxOfPath, n = 128
+        guard case .text = content, let ink = raster(path, cell: CGSize(width: b.width / CGFloat(n), height: b.height / CGFloat(n)), width: n, height: n) else { return b }
+        var total = 0.0, moment = 0.0
+        for (i, v) in ink.enumerated() {
+            total += Double(v)
+            moment += Double(v) * (Double(i % n) + 0.5)
+        }
+        guard total > 0 else { return b }
+        let shift = (moment / total / Double(n) - 0.5) * b.width / 2  // halfway to the ink's centre: all the way overdoes L and J
+        return CGRect(x: shift < 0 ? b.minX + 2 * shift : b.minX, y: b.minY, width: b.width + 2 * abs(shift), height: b.height)
+    }
+
+    /// How much of each cell a shape covers, 0...255, from the bottom left of its bounds; the top row comes first.
+    private static func raster(_ shape: CGPath, cell: CGSize, width: Int, height: Int) -> [UInt8]? {
+        let b = shape.boundingBoxOfPath
+        var cells = [UInt8](repeating: 0, count: width * height)
+        let drawn = cells.withUnsafeMutableBytes { buffer in
+            guard let ctx = CGContext(data: buffer.baseAddress, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width,
+                                      space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return false }
+            ctx.scaleBy(x: 1 / cell.width, y: 1 / cell.height)
+            ctx.translateBy(x: -b.minX, y: -b.minY)
+            ctx.addPath(shape)
+            ctx.setFillColor(gray: 1, alpha: 1)
+            ctx.fillPath()
+            return true
+        }
+        return drawn ? cells : nil
     }
 
     private static func stroke(_ path: CGPath, _ width: CGFloat) -> CGPath {
@@ -178,16 +212,7 @@ extension ComposedIcon {
         guard !b.isNull, b.width > 0, b.height > 0 else { return CGRect(x: em / 4, y: em / 4, width: em / 2, height: em / 2) }
         let cell = max(b.width / aspect, b.height) / 96  // cells are cell * aspect wide and cell high
         let (w, h) = (max(1, Int(b.width / (cell * aspect))), max(1, Int(b.height / cell)))
-        guard let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w,
-                                  space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return b }
-        ctx.setFillColor(gray: 0, alpha: 1)
-        ctx.fill(CGRect(x: 0, y: 0, width: w, height: h))
-        ctx.scaleBy(x: 1 / (cell * aspect), y: 1 / cell)
-        ctx.translateBy(x: -b.minX, y: -b.minY)
-        ctx.addPath(shape)
-        ctx.setFillColor(gray: 1, alpha: 1)
-        ctx.fillPath()
-        guard let data = ctx.data?.assumingMemoryBound(to: UInt8.self) else { return b }
+        guard let data = raster(shape, cell: CGSize(width: cell * aspect, height: cell), width: w, height: h) else { return b }
 
         var above = [Int](repeating: 0, count: w), best = (side: 0, offCentre: CGFloat.infinity, rect: b)
         for y in 0..<h {  // y up; the buffer's row 0 is the top

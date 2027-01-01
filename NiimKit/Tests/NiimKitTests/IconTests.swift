@@ -77,6 +77,19 @@ private func draws(_ icon: ComposedIcon, at p: CGPoint) throws -> Bool {
     #expect(try !draws(icon, at: CGPoint(x: 110, y: 375)))  // clear between outline and symbol
 }
 
+@Test func textIsCentredByItsInk() throws {
+    let shell = try #require(ComposedIcon(symbol: .init(.icon(block))).path(fonts: dingbats)), room = shell.boundingBoxOfPath
+    func cutout(_ text: String) throws -> CGRect {
+        var icon = ComposedIcon(symbol: part(text))
+        icon.container = block
+        return shell.subtracting(try #require(icon.path(fonts: dingbats))).boundingBoxOfPath
+    }
+    let (one, zero, l) = (try cutout("1"), try cutout("0"), try cutout("L"))
+    #expect(one.midX < room.midX - 15 && l.midX > room.midX + 15)  // towards the 1's flag, and the L's foot
+    #expect(abs(zero.midX - room.midX) < 8)
+    for b in [one, zero, l] { #expect(room.insetBy(dx: 60, dy: 60).contains(b)) }
+}
+
 @Test func outlinedContainersStayClearOfTheSymbol() throws {
     var icon = ComposedIcon(symbol: .init(.icon(block)))
     icon.container = block
