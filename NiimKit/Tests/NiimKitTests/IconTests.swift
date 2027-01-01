@@ -123,6 +123,22 @@ func badgeSitsInItsPlace(_ position: ComposedIcon.Position) throws {
     #expect(abs(try #require(ComposedIcon(symbol: small).path(fonts: [])).boundingBoxOfPath.height - plain.height / 2) < 2)
 }
 
+@Test func textUsesItsFontOnceLoaded() throws {
+    let courier = FontChoice(family: "Courier New")
+    let plain = ComposedIcon(symbol: part("I"))
+    var icon = plain
+    icon.symbol.font = courier
+    #expect(icon.textFonts == [courier] && plain.textFonts.isEmpty)
+    #expect(icon.path(fonts: []) == plain.path(fonts: []))  // not loaded yet
+    let b = try #require(icon.path(fonts: [], text: [courier: .system(family: courier.family)])).boundingBoxOfPath
+    #expect(b.width > 2 * (try #require(plain.path(fonts: [])).boundingBoxOfPath.width))  // Courier's I has wide serifs
+}
+
+@Test func iconsSavedWithoutAFontStillLoad() throws {
+    let json = #"{"entries":[{"codepoint":983040,"deleted":false,"icon":{"filled":true,"slash":false,"symbol":{"content":{"text":{"_0":"A1"}},"rotation":0,"scale":1,"x":0,"y":0}}}]}"#
+    #expect(try JSONDecoder().decode(ComposedIcons.self, from: Data(json.utf8)).saved.map(\.icon) == [ComposedIcon(symbol: part("A1"))])
+}
+
 @Test func measuresOpenings() {
     let square = CGPath(rect: CGRect(x: 0, y: 0, width: 1000, height: 1000), transform: nil)
     let wide = ComposedIcon.opening(in: square, aspect: 2)

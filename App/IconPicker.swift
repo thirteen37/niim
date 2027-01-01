@@ -11,6 +11,7 @@ struct IconPicker: View {
 
     let library: IconLibrary
     let composed: [ComposedIcons.Entry]
+    @Binding var textFaces: [FontChoice: FontFaces]
     let insert: (Character) -> Void
     let save: (ComposedIcon, ComposedIcons.Entry?) -> Void
     let delete: (ComposedIcons.Entry) -> Void
@@ -27,7 +28,7 @@ struct IconPicker: View {
                     insert(entry.character)
                     dismiss()
                 } label: {
-                    ComposedIconView(icon: entry.icon, fonts: library.fonts)
+                    ComposedIconView(icon: entry.icon, fonts: library.fonts, textFaces: textFaces)
                         .frame(width: 36, height: 36).frame(width: 72, height: 52)
                         .contentShape(Rectangle())
                 }
@@ -48,7 +49,7 @@ struct IconPicker: View {
                 }
             }
             .navigationDestination(for: Draft.self) { draft in
-                ComposeView(library: library, icon: draft.icon) { icon in
+                ComposeView(library: library, textFaces: $textFaces, icon: draft.icon) { icon in
                     save(icon, draft.editing)
                     dismiss()
                 }
@@ -129,6 +130,7 @@ struct IconGrid<ComposedCell: View, Menu: View>: View {
 struct ComposedIconView: View {
     let icon: ComposedIcon
     let fonts: [CTFontDescriptor]
+    let textFaces: [FontChoice: FontFaces]
 
     private struct Outline: Shape {
         let glyph: Path
@@ -142,7 +144,7 @@ struct ComposedIconView: View {
     }
 
     var body: some View {
-        if let glyph = icon.path(fonts: fonts) { Outline(glyph: Path(glyph)) } else { Color.clear }
+        if let glyph = icon.path(fonts: fonts, text: textFaces) { Outline(glyph: Path(glyph)) } else { Color.clear }
     }
 }
 
@@ -151,13 +153,15 @@ struct ComposeView: View {
                                      "bookmark", "house", "message", "jar", "location-pin", "droplet", "certificate"]
 
     let library: IconLibrary
+    @Binding var textFaces: [FontChoice: FontFaces]
     @State var icon: ComposedIcon
     let done: (ComposedIcon) -> Void
     @State private var choosingContainer = false
+    @State private var error: String?
 
     var body: some View {
         VStack(spacing: 0) {
-            ComposedIconView(icon: icon, fonts: library.fonts)
+            ComposedIconView(icon: icon, fonts: library.fonts, textFaces: textFaces)
                 .foregroundStyle(.black)
                 .frame(height: 110)
                 .frame(maxWidth: .infinity)
@@ -165,6 +169,7 @@ struct ComposeView: View {
                 .background(.white)
             Divider()
             Form {
+                if let error { Text(error).foregroundStyle(.red) }
                 Section("Symbol") { PartEditor(part: $icon.symbol, library: library) }
                 Section("Container") {
                     ScrollView(.horizontal) {
@@ -202,7 +207,13 @@ struct ComposeView: View {
         .navigationTitle("Compose Icon")
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
-                Button("Insert") { done(icon) }.disabled(icon.path(fonts: library.fonts) == nil)
+                Button("Insert") { done(icon) }.disabled(icon.path(fonts: library.fonts, text: textFaces) == nil)
+            }
+        }
+        .task(id: icon.textFonts) {
+            error = nil
+            for font in icon.textFonts where textFaces[font] == nil {
+                do { textFaces[font] = try await font.faces() } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
             }
         }
         .sheet(isPresented: $choosingContainer) { IconChooser(library: library) { icon.container = .init($0) } }
@@ -238,6 +249,7 @@ private struct PartEditor: View {
     @Binding var part: ComposedIcon.Part
     let library: IconLibrary
     @State private var choosing = false
+    @State private var choosingFont = false
 
     var body: some View {
         Picker("Use", selection: kind) {
@@ -252,14 +264,27 @@ private struct PartEditor: View {
             .sheet(isPresented: $choosing) { IconChooser(library: library) { part.content = .icon(.init($0)) } }
         case .text:
             TextField("Letters or numbers", text: text, prompt: Text("Up to \(ComposedIcon.maxText)"))
+            LabeledContent("Font") {
+                HStack {
+                    if part.font != nil { Button("Use Default") { part.font = nil }.buttonStyle(.borderless) }
+                    Button(part.font?.family ?? "Default") { choosingFont = true }.buttonStyle(TintedButton()).lineLimit(1)
+                }
+            }
+            .sheet(isPresented: $choosingFont) { FontPicker(choice: Binding { part.font ?? FontChoice(family: "") } set: { part.font = $0 }) }
         }
         DisclosureGroup("Adjust") {
             slider("Scale", $part.scale, 0.3...2, step: 0.05, label: "\(Int((part.scale * 100).rounded()))%")
             slider("Rotation", $part.rotation, -180...180, step: 15, label: "\(Int(part.rotation))°")
             slider("Horizontal", $part.x, -0.5...0.5, step: 0.05, label: "\(Int((part.x * 100).rounded()))%")
             slider("Vertical", $part.y, -0.5...0.5, step: 0.05, label: "\(Int((part.y * 100).rounded()))%")
-            Button("Reset") { part = .init(part.content) }.disabled(part == .init(part.content))
+            Button("Reset") { part = unadjusted }.disabled(part == unadjusted)
         }
+    }
+
+    private var unadjusted: ComposedIcon.Part {
+        var out = ComposedIcon.Part(part.content)
+        out.font = part.font
+        return out
     }
 
     private func slider(_ title: String, _ value: Binding<Double>, _ range: ClosedRange<Double>, step: Double, label: String) -> some View {

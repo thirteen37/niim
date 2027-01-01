@@ -18,7 +18,7 @@ Not affiliated with NIIMBOT.
 - **Rich text.** Bold, italic and underline per word, with the B / I / U buttons or ⌘B / ⌘I / ⌘U. Fonts without a real bold or italic face get a synthesized one.
 - **Fonts.** Any system font or Google Fonts family (downloaded on first use and cached), with recently used fonts at the top of the picker.
 - **Icons by meaning.** Search Font Awesome 7 Free by name or by what you mean: "keep for later" finds the bookmark. Or browse by category. Searching by meaning is in English and happens on the device.
-- **Composed icons.** Put a symbol or up to three letters inside a container (any icon works: a folder, a tag, a shield), strike it through, or add a badge, with scale, rotation and offset for each part. The results are saved in the picker and behave like any other icon in the text.
+- **Composed icons.** Put a symbol or up to three letters inside a container (any icon works: a folder, a tag, a shield), strike it through, or add a badge, with scale, rotation and offset for each part. Letters can use any system or Google font. The results are saved in the picker and behave like any other icon in the text.
 - **Emoji.** Emoji print with the monochrome Noto Emoji font, which comes out far cleaner on a thermal printer than color emoji.
 - **Layouts.** Landscape or portrait, split into 1–6 sections that repeat one text (n-up) or each get their own.
 - **Live preview** of exactly what will print, at the label's true proportions (a 40 × 12 mm estimate until the printer reports its roll), and copies.

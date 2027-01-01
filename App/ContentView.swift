@@ -2,11 +2,6 @@ import CoreText
 import NiimKit
 import SwiftUI
 
-struct FontChoice: Hashable, Codable {
-    var family = "Helvetica"
-    var google = false
-}
-
 enum Pane: String, CaseIterable {
     case text = "Text", layout = "Layout"
 }
@@ -37,6 +32,7 @@ struct ContentView: View {
     @State private var library: IconLibrary?
     @State private var composed = ComposedIcons()
     @State private var composedFont: CTFontDescriptor?  // draws `composed`
+    @State private var textFaces: [FontChoice: FontFaces] = [:]  // loaded fonts for text in composed icons
     @AppStorage("composedIcons") private var composedData = Data()  // JSON ComposedIcons
     @State private var emoji: CTFontDescriptor?
     @State private var material: String?  // the loaded roll's material, in the user's language
@@ -68,23 +64,28 @@ struct ContentView: View {
         }
         .task(id: choice) {
             do {
-                faces = choice.google ? try await GoogleFonts.faces(family: choice.family) : .system(family: choice.family)
+                faces = try await choice.faces()
             } catch { self.error = error.localizedDescription }
         }
         .task {
             do {
                 let icons = try await FontAwesome.load()
                 composed = (try? JSONDecoder().decode(ComposedIcons.self, from: composedData))?.purged ?? ComposedIcons()
-                composedFont = composed.font(fonts: icons.fonts)
                 library = icons
+                drawComposed()
                 emoji = try await GoogleFonts.font(family: "Noto Emoji", bold: false, italic: false)
                 if let full = try? await FontAwesome.addingMetadata(to: icons) { library = full }  // without it, search by name still works
             } catch { self.error = error.localizedDescription }
         }
+        .task(id: composed.textFonts) {
+            // without its font an icon's text stays in the default one
+            for font in composed.textFonts where textFaces[font] == nil { textFaces[font] = try? await font.faces() }
+        }
+        .onChange(of: Set(textFaces.keys)) { drawComposed() }
         .sheet(isPresented: $showFonts) { FontPicker(choice: $choice) }
         .sheet(isPresented: $showIcons) {
             if let library {
-                IconPicker(library: library, composed: composed.saved, insert: insert, save: { save($0, replacing: $1) }) { entry in
+                IconPicker(library: library, composed: composed.saved, textFaces: $textFaces, insert: insert, save: { save($0, replacing: $1) }) { entry in
                     composed.delete(entry)
                     storeComposed()
                 }
@@ -378,9 +379,13 @@ struct ContentView: View {
     private func save(_ icon: ComposedIcon, replacing old: ComposedIcons.Entry?) {
         if let old { composed.delete(old) }
         let character = composed.add(icon)
-        composedFont = composed.font(fonts: library?.fonts ?? [])
+        drawComposed()
         storeComposed()
         insert(character)
+    }
+
+    private func drawComposed() {
+        composedFont = composed.font(fonts: library?.fonts ?? [], text: textFaces)
     }
 
     private func storeComposed() {

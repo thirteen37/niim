@@ -39,6 +39,22 @@ public struct FontFaces {
     }
 }
 
+/// A font the user picked, saved as JSON.
+public struct FontChoice: Hashable, Codable, Sendable {
+    public var family: String
+    public var google: Bool
+
+    public init(family: String = "Helvetica", google: Bool = false) {
+        self.family = family
+        self.google = google
+    }
+
+    /// Its faces, downloading a Google family on first use.
+    public func faces() async throws -> FontFaces {
+        google ? try await GoogleFonts.faces(family: family) : .system(family: family)
+    }
+}
+
 public struct GoogleFamily: Hashable, Sendable, Identifiable {
     public let name: String
     public let category: String

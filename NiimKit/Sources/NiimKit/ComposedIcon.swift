@@ -28,6 +28,7 @@ public struct ComposedIcon: Codable, Hashable, Sendable {
         public var scale = 1.0
         public var rotation = 0.0  // degrees clockwise
         public var x = 0.0, y = 0.0  // right and up, as a fraction of the space the part was given
+        public var font: FontChoice?  // for text; nil is the bold system font
 
         public init(_ content: Content) { self.content = content }
     }
@@ -53,6 +54,13 @@ public struct ComposedIcon: Codable, Hashable, Sendable {
     public var badge: Badge?
 
     public init(symbol: Part) { self.symbol = symbol }
+
+    /// The fonts its text needs.
+    public var textFonts: Set<FontChoice> {
+        Set([symbol, badge?.part].compactMap { part in
+            if let part, case .text = part.content { part.font } else { nil }
+        })
+    }
 }
 
 // MARK: - Drawing
@@ -63,9 +71,11 @@ extension ComposedIcon {
     private static let line: CGFloat = 70, gap: CGFloat = 50  // outline width, and the clear space around slashes and badges
 
     /// The outline to print, y up, standing on the em box. Nil when there is nothing to draw.
-    public func path(fonts: [CTFontDescriptor]) -> CGPath? {
+    /// `text` holds the faces loaded for `textFonts`; text in any other font is drawn in the default one.
+    public func path(fonts: [CTFontDescriptor], text: [FontChoice: FontFaces] = [:]) -> CGPath? {
+        let face = { (part: Part) in part.font.flatMap { text[$0] }.map { $0.descriptor(bold: true, italic: false) } }
         let full = CGRect(x: 0, y: 0, width: Self.em, height: Self.em)
-        guard var art = Self.outline(symbol.content, fonts: fonts) else { return nil }
+        guard var art = Self.outline(symbol.content, fonts: fonts, face: face(symbol)) else { return nil }
 
         if let container, let shell = Self.outline(.icon(container), fonts: fonts).map({ Self.fillingLargeHoles(Self.fit($0, in: full)) }) {
             let edge = Self.stroke(shell, 2 * Self.line)
@@ -86,7 +96,7 @@ extension ComposedIcon {
             art = art.subtracting(Self.stroke(bar, Self.line * 1.3 + 2 * Self.gap)).union(Self.stroke(bar, Self.line * 1.3))
         }
 
-        if let badge, let mark = Self.outline(badge.part.content, fonts: fonts) {
+        if let badge, let mark = Self.outline(badge.part.content, fonts: fonts, face: face(badge.part)) {
             let b = art.boundingBoxOfPath, side = Self.em * (badge.large ? 0.6 : 0.45), inset = side * 0.3
             let center = switch badge.position {
             case .topLeft: CGPoint(x: b.minX + inset, y: b.maxY - inset)
@@ -107,14 +117,14 @@ extension ComposedIcon {
     }
 
     /// The glyph or text at its natural proportions, as non-overlapping contours.
-    private static func outline(_ content: Content, fonts: [CTFontDescriptor]) -> CGPath? {
+    private static func outline(_ content: Content, fonts: [CTFontDescriptor], face: CTFontDescriptor? = nil) -> CGPath? {
         let string: String, font: CTFont
         switch content {
         case .icon(let g):
             guard let desc = fonts.indices.contains(g.brand ? 1 : 0) ? fonts[g.brand ? 1 : 0] : nil else { return nil }
             (string, font) = (g.character, CTFontCreateWithFontDescriptor(desc, em, nil))
         case .text(let s):
-            guard let bold = CTFontCreateUIFontForLanguage(.emphasizedSystem, em, nil) else { return nil }
+            guard let bold = face.map({ CTFontCreateWithFontDescriptor($0, em, nil) }) ?? CTFontCreateUIFontForLanguage(.emphasizedSystem, em, nil) else { return nil }
             (string, font) = (String(s.prefix(maxText)), bold)
         }
         let line = CTLineCreateWithAttributedString(NSAttributedString(string: string, attributes: [.init(kCTFontAttributeName as String): font]))
@@ -242,9 +252,12 @@ public struct ComposedIcons: Codable, Equatable, Sendable {
         return out
     }
 
+    /// The fonts the icons' text needs.
+    public var textFonts: Set<FontChoice> { entries.reduce(into: []) { $0.formUnion($1.icon.textFonts) } }
+
     /// A font with every icon, for `TextStyle.fallbacks`. Nil when there are none.
-    public func font(fonts: [CTFontDescriptor]) -> CTFontDescriptor? {
-        let glyphs = entries.compactMap { e in e.icon.path(fonts: fonts).map { (e.codepoint, $0) } }
+    public func font(fonts: [CTFontDescriptor], text: [FontChoice: FontFaces] = [:]) -> CTFontDescriptor? {
+        let glyphs = entries.compactMap { e in e.icon.path(fonts: fonts, text: text).map { (e.codepoint, $0) } }
         return glyphs.isEmpty ? nil : try? descriptor(FontFile.data(glyphs: glyphs))
     }
 }
