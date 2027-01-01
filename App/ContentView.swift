@@ -47,6 +47,7 @@ struct ContentView: View {
         GeometryReader { geo in
             if geo.size.width >= 820 { wide } else { compact }
         }
+        .scrollDismissesKeyboard(.interactively)
         .background(Theme.window)
         .foregroundStyle(Theme.ink)
         .tint(Theme.accent)
@@ -158,9 +159,18 @@ struct ContentView: View {
                 pulseDot(6)
                 Text(printer.status).font(.system(size: 11.5)).foregroundStyle(Theme.tertiary)
                 Spacer()
-                #if os(iOS)  // the Mac has NIIM → About NIIM
-                Text("v" + (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""))
-                    .font(.system(size: 11.5)).foregroundStyle(Theme.caption)
+                #if os(iOS)
+                if focused != nil {  // up here because a keyboard toolbar floats over Insert Icon
+                    Button { focused = nil } label: {
+                        Text("Done").font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.accentInk)
+                            .padding(12).contentShape(.rect)
+                    }
+                    .buttonStyle(.plain)
+                    .padding(-12)  // a full-sized touch target in a slim header
+                } else {  // the Mac has NIIM → About NIIM
+                    Text("v" + (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""))
+                        .font(.system(size: 11.5)).foregroundStyle(Theme.caption)
+                }
                 #endif
             }
             .padding(.horizontal, 18).padding(.vertical, 8)

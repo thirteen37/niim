@@ -203,6 +203,7 @@ struct ComposeView: View {
                 }
             }
             .formStyle(.grouped)
+            .scrollDismissesKeyboard(.interactively)
         }
         .navigationTitle("Compose Icon")
         .toolbar {
@@ -250,6 +251,7 @@ private struct PartEditor: View {
     let library: IconLibrary
     @State private var choosing = false
     @State private var choosingFont = false
+    @FocusState private var typing: Bool
 
     var body: some View {
         Picker("Use", selection: kind) {
@@ -263,7 +265,12 @@ private struct PartEditor: View {
             }
             .sheet(isPresented: $choosing) { IconChooser(library: library) { part.content = .icon(.init($0)) } }
         case .text:
-            TextField("Letters or numbers", text: text, prompt: Text("Up to \(ComposedIcon.maxText)"))
+            HStack {
+                TextField("Letters or numbers", text: text, prompt: Text("Up to \(ComposedIcon.maxText)")).focused($typing)
+                #if os(iOS)  // not a keyboard toolbar: with one, the form leaves the badge's field behind the keyboard
+                if typing { Button("Done") { typing = false }.buttonStyle(.borderless) }
+                #endif
+            }
             LabeledContent("Font") {
                 HStack {
                     if part.font != nil { Button("Use Default") { part.font = nil }.buttonStyle(.borderless) }
