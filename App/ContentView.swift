@@ -2,11 +2,6 @@ import CoreText
 import NiimKit
 import SwiftUI
 
-struct FontChoice: Hashable, Codable {
-    var family = "Helvetica"
-    var google = false
-}
-
 enum Pane: String, CaseIterable {
     case text = "Text", layout = "Layout"
 }
@@ -34,15 +29,20 @@ struct ContentView: View {
     @State private var copies = 1
     @State private var choice = FontChoice()
     @State private var faces: FontFaces?
-    @State private var icons: [Icon] = []
-    @State private var iconFonts: [CTFontDescriptor] = []
+    @State private var library: IconLibrary?
+    @State private var composed = ComposedIcons()
+    @State private var composedFont: CTFontDescriptor?  // draws `composed`
+    @State private var textFaces: [FontChoice: FontFaces] = [:]  // loaded fonts for text in composed icons
+    @AppStorage("composedIcons") private var composedData = Data()  // JSON ComposedIcons
     @State private var emoji: CTFontDescriptor?
     @State private var material: String?  // the loaded roll's material, in the user's language
+    @State private var editorID = 0  // changing it rebuilds the text fields
     @State private var showFonts = false
     @State private var showIcons = false
     @State private var error: String?
     @FocusState private var focused: Int?
     @State private var lastField = 0
+    @State private var previewSize = CGSize.zero  // of the label in the preview card
 
     var body: some View {
         GeometryReader { geo in
@@ -65,18 +65,32 @@ struct ContentView: View {
         }
         .task(id: choice) {
             do {
-                faces = choice.google ? try await GoogleFonts.faces(family: choice.family) : .system(family: choice.family)
+                faces = try await choice.faces()
             } catch { self.error = error.localizedDescription }
         }
         .task {
             do {
-                (icons, iconFonts) = try await FontAwesome.load()
+                let icons = try await FontAwesome.load()
+                composed = (try? JSONDecoder().decode(ComposedIcons.self, from: composedData))?.purged ?? ComposedIcons()
+                library = icons
+                drawComposed()
                 emoji = try await GoogleFonts.font(family: "Noto Emoji", bold: false, italic: false)
+                if let full = try? await FontAwesome.addingMetadata(to: icons) { library = full }  // without it, search by name still works
             } catch { self.error = error.localizedDescription }
         }
+        .task(id: composed.textFonts) {
+            // without its font an icon's text stays in the default one
+            for font in composed.textFonts where textFaces[font] == nil { textFaces[font] = try? await font.faces() }
+        }
+        .onChange(of: Set(textFaces.keys)) { drawComposed() }
         .sheet(isPresented: $showFonts) { FontPicker(choice: $choice) }
         .sheet(isPresented: $showIcons) {
-            IconPicker(icons: icons, fonts: iconFonts) { texts[activeField].append(AttributedString(String($0))) }
+            if let library {
+                IconPicker(library: library, composed: composed.saved, textFaces: $textFaces, insert: insert, save: { save($0, replacing: $1) }) { entry in
+                    composed.delete(entry)
+                    storeComposed()
+                }
+            }
         }
     }
 
@@ -130,7 +144,7 @@ struct ContentView: View {
             .overlay(alignment: .trailing) { Theme.hairline.frame(width: 1) }
             VStack(spacing: 0) {
                 Segmented(selection: $pane, tab: true).padding([.top, .horizontal], 16)
-                ScrollView { panes.padding(16) }
+                ScrollView { panes.padding(16) }.scrollDismissesKeyboard(.interactively)
             }
             .frame(width: 348)
             .background(Theme.inspector)
@@ -153,31 +167,54 @@ struct ContentView: View {
             .padding(.horizontal, 18).padding(.vertical, 8)
             .background(Theme.stage)
             .overlay(alignment: .bottom) { Theme.barLine.frame(height: 1) }
-            ScrollView {
-                VStack(spacing: 16) {
-                    previewCard(note: true)
-                    Segmented(selection: $pane, tab: true)
-                    panes
-                }
-                .padding(16)
-            }
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 10) {
-                    if printer.isReady {
-                        Nudge(title: "Copies", value: $copies, range: 1...99, label: "×\(copies)", labelBetween: true,
-                              side: pt(24, 44), fill: .white, fontSize: pt(13, 16))
-                        printButton(fullWidth: true)
-                    } else {  // there is no printing without connecting
-                        Button { printer.connect() } label: { Text("Connect").frame(maxWidth: .infinity) }
-                            .buttonStyle(FilledButton())
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(spacing: 16) {
+                        previewCard(note: true)
+                        Segmented(selection: $pane, tab: true)
+                        panes
                     }
+                    .padding(16)
                 }
-                errorLine
+                .onKeyboardShown { reveal(proxy) }
+                .onChange(of: focused) { if typing { reveal(proxy) } }
             }
-            .padding(.horizontal, 16).padding(.vertical, 12)
-            .background(Theme.stage)
-            .overlay(alignment: .top) { Theme.barLine.frame(height: 1) }
+            if !typing { printBar }
         }
+    }
+
+    /// Whether the iOS keyboard is taking the room of the print bar.
+    private var typing: Bool {
+        #if os(iOS)
+        focused != nil
+        #else
+        false
+        #endif
+    }
+
+    /// Scrolls the field being typed in above the keyboard, with the buttons under it when it is the last.
+    private func reveal(_ proxy: ScrollViewProxy) {
+        guard let focused else { return }
+        withAnimation { proxy.scrollTo(repeatText || focused == sections - 1 ? "format" : "section \(focused)", anchor: .bottom) }
+    }
+
+    private var printBar: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 10) {
+                if printer.isReady {
+                    Nudge(title: "Copies", value: $copies, range: 1...99, label: "×\(copies)", labelBetween: true,
+                          side: pt(24, 44), fill: .white, fontSize: pt(13, 16))
+                    printButton(fullWidth: true)
+                } else {  // there is no printing without connecting
+                    Button { printer.connect() } label: { Text("Connect").frame(maxWidth: .infinity) }
+                        .buttonStyle(FilledButton())
+                }
+            }
+            errorLine
+        }
+        .padding(.horizontal, 16).padding(.vertical, 12)
+        .background(Theme.stage)
+        .overlay(alignment: .top) { Theme.barLine.frame(height: 1) }
     }
 
     /// The real bitmap inside a dashed tape edge at the label's true proportions.
@@ -195,29 +232,30 @@ struct ContentView: View {
             .font(.system(size: pt(11, 10.5), weight: .semibold)).textCase(.uppercase).tracking(1).foregroundStyle(Theme.tertiary)
             if let image = bitmap(spec).cgImage {
                 let feed = (spec.lengthMm + spec.tailMm) / spec.lengthMm  // a cable tail extends the label along the feed
-                GeometryReader { geo in
-                    let mm = (portrait ? geo.size.height : geo.size.width) / (spec.lengthMm + spec.tailMm)  // points per mm along the feed
-                    let tailAcross = (portrait ? geo.size.width : geo.size.height) * Self.cableTailWidthMm / spec.widthMm
-                    let radius = min(pt(12, 13), 1.2 * mm)
-                    let dashed = StrokeStyle(lineWidth: 1.5, dash: [5, 3])
-                    let panels = Panels(folds: spec.foldsMm.map { $0 / spec.lengthMm }, vertical: portrait, radius: radius)
-                    (portrait ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout(spacing: 0))) {
-                        Image(decorative: image, scale: 1)
-                            .interpolation(.none)
-                            .resizable()
-                            .blendMode(printer.rfid?.labelType == 5 ? .multiply : .normal)  // transparent roll: blank areas show the hatch
-                            .background { if printer.rfid?.labelType == 5 { Hatch() } }
-                            .compositingGroup()
-                            .clipShape(panels)
-                            .overlay(panels.stroke(Theme.disabled, style: dashed))
-                        if spec.tailMm > 0 {  // narrower, centred and unprintable, so drawn empty
-                            RoundedRectangle(cornerRadius: radius / 2)
-                                .fill(Theme.track)
-                                .overlay(RoundedRectangle(cornerRadius: radius / 2).strokeBorder(Theme.disabled, style: dashed))
-                                .frame(width: portrait ? tailAcross : spec.tailMm * mm, height: portrait ? spec.tailMm * mm : tailAcross)
-                        }
+                let mm = (portrait ? previewSize.height : previewSize.width) / (spec.lengthMm + spec.tailMm)  // points per mm along the feed
+                let tailAcross = (portrait ? previewSize.width : previewSize.height) * Self.cableTailWidthMm / spec.widthMm
+                let radius = min(pt(12, 13), 1.2 * mm)
+                let dashed = StrokeStyle(lineWidth: 1.5, dash: [5, 3])
+                let panels = Panels(folds: spec.foldsMm.map { $0 / spec.lengthMm }, vertical: portrait, radius: radius)
+                (portrait ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout(spacing: 0))) {
+                    Image(decorative: image, scale: 1)
+                        .interpolation(.none)
+                        .resizable()
+                        .blendMode(printer.rfid?.labelType == 5 ? .multiply : .normal)  // transparent roll: blank areas show the hatch
+                        .background { if printer.rfid?.labelType == 5 { Hatch() } }
+                        .compositingGroup()
+                        .clipShape(panels)
+                        .overlay(panels.stroke(Theme.disabled, style: dashed))
+                    if spec.tailMm > 0 {  // narrower, centred and unprintable, so drawn empty
+                        RoundedRectangle(cornerRadius: radius / 2)
+                            .fill(Theme.track)
+                            .overlay(RoundedRectangle(cornerRadius: radius / 2).strokeBorder(Theme.disabled, style: dashed))
+                            .frame(width: portrait ? tailAcross : spec.tailMm * mm, height: portrait ? spec.tailMm * mm : tailAcross)
                     }
                 }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                // not a GeometryReader: one in here stops the page from making room for the iOS keyboard
+                .onGeometryChange(for: CGSize.self) { $0.size } action: { previewSize = $0 }
                 .aspectRatio(portrait ? CGFloat(image.width) / (CGFloat(image.height) * feed)
                                       : CGFloat(image.width) * feed / CGFloat(image.height), contentMode: .fit)
                 .frame(height: portrait ? pt(300, 260) : nil)
@@ -280,6 +318,7 @@ struct ContentView: View {
                         }
                         TextEditor(text: $texts[i], selection: $selections[i])  // rich text; Return inserts a line break
                             .font(fieldFont)
+                            .id(editorID)
                             .scrollContentBackground(.hidden)
                             .frame(minHeight: pt(63, 74))
                             .focused($focused, equals: i)
@@ -289,6 +328,7 @@ struct ContentView: View {
                             #endif
                     }
                     .padding(.vertical, pt(12, 14)).padding(.horizontal, pt(13, 14))
+                    .id("section \(i)")
                 }
                 HStack(spacing: pt(6, 8)) {
                     // the app has no Format menu, so the editor's own ⌘B/I/U do nothing; route them through format()
@@ -301,9 +341,10 @@ struct ContentView: View {
                     Spacer()
                     Button { showIcons = true } label: { Text("Insert Icon…").padding(.horizontal, pt(12, 14)) }
                         .buttonStyle(ChipButton())
-                        .disabled(icons.isEmpty)
+                        .disabled(library == nil)
                 }
                 .padding(pt(8, 10))
+                .id("format")
                 .background(Theme.footer)
                 .overlay(alignment: .top) { Theme.separator.frame(height: 1) }
             }
@@ -353,6 +394,33 @@ struct ContentView: View {
         .padding(.vertical, pt(11, 13))
         .overlay(alignment: .bottom) { if !last { Theme.separator.frame(height: 1) } }
     }
+
+    private func insert(_ character: Character) {
+        texts[activeField].append(AttributedString(String(character)))
+        #if os(iOS)
+        editorID += 1  // an unfocused TextEditor ignores the change, and typing would then overwrite it
+        #endif
+    }
+
+    /// Saves a composed icon, in place of `old` when editing one, and inserts it.
+    private func save(_ icon: ComposedIcon, replacing old: ComposedIcons.Entry?) {
+        if let old { composed.delete(old) }
+        let character = composed.add(icon)
+        drawComposed()
+        storeComposed()
+        insert(character)
+    }
+
+    private func drawComposed() {
+        composedFont = composed.font(fonts: library?.fonts ?? [], text: textFaces)
+    }
+
+    private func storeComposed() {
+        composedData = (try? JSONEncoder().encode(composed)) ?? composedData
+    }
+
+    /// Fonts that draw inserted icons, which no text font has.
+    private var iconFonts: [CTFontDescriptor] { (library?.fonts ?? []) + (composedFont.map { [$0] } ?? []) }
 
     private var activeField: Int { repeatText ? 0 : min(lastField, sections - 1) }
 
@@ -416,7 +484,7 @@ struct ContentView: View {
         Bitmap.label(sectionTextRuns, spec: label, orientation: orientation, style: style)
     }
 
-    /// System font with Font Awesome as fallback, so inserted icons show in the field instead of boxes.
+    /// System font with the icon fonts as fallback, so inserted icons show in the field instead of boxes.
     private var fieldFont: Font {
         let sys = CTFontCreateUIFontForLanguage(.system, pt(14, 17), nil)!
         let desc = CTFontDescriptorCreateCopyWithAttributes(CTFontCopyFontDescriptor(sys), [kCTFontCascadeListAttribute as String: iconFonts] as CFDictionary)

@@ -17,7 +17,9 @@ Not affiliated with NIIMBOT.
 - **Text that fits.** Each section's text is sized as large as it fits, wrapping between words (or only at your own line breaks). Nudge the size up or down, and align left, center or right.
 - **Rich text.** Bold, italic and underline per word, with the B / I / U buttons or ⌘B / ⌘I / ⌘U. Fonts without a real bold or italic face get a synthesized one.
 - **Fonts.** Any system font or Google Fonts family (downloaded on first use and cached), with recently used fonts at the top of the picker.
-- **Icons and emoji.** A searchable Font Awesome 7 Free icon picker. Emoji print with the monochrome Noto Emoji font, which comes out far cleaner on a thermal printer than color emoji.
+- **Icons by meaning.** Search Font Awesome 7 Free by name or by what you mean: "keep for later" finds the bookmark. Or browse by category. Searching by meaning is in English and happens on the device.
+- **Composed icons.** Put a symbol or up to three letters inside a container (any icon works: a folder, a tag, a shield), strike it through, or add a badge, with scale, rotation and offset for each part. Letters can use any system or Google font. The results are saved in the picker and behave like any other icon in the text.
+- **Emoji.** Emoji print with the monochrome Noto Emoji font, which comes out far cleaner on a thermal printer than color emoji.
 - **Layouts.** Landscape or portrait, split into 1–6 sections that repeat one text (n-up) or each get their own.
 - **Live preview** of exactly what will print, at the label's true proportions (a 40 × 12 mm estimate until the printer reports its roll), and copies.
 - **Knows the roll.** Shows its material in your language (e.g. "Transparent Thermal Paper"), draws transparent rolls see-through and cable labels with their fold and tail, and starts with one section per text area the roll defines.
@@ -26,7 +28,7 @@ Not affiliated with NIIMBOT.
 
 Most labels are a few words on a small piece of tape. NIIM is built for that: pick a layout, type, print. The app sizes and places the text for you, so there's nothing to drag and nothing to line up.
 
-That's a deliberate ceiling, not a missing feature. It will never grow free placement of individual objects, or mixed fonts and sizes within a label. If you need a design canvas, use the official app.
+That's a deliberate ceiling, not a missing feature. Composed icons are still one character in the text. It will never grow free placement of individual objects on the label, or mixed fonts and sizes within a label. If you need a design canvas, use the official app.
 
 **Roadmap:** QR codes and barcodes.
 

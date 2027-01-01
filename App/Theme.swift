@@ -47,6 +47,16 @@ extension View {
         background(fill, in: .rect(cornerRadius: radius))
             .overlay(RoundedRectangle(cornerRadius: radius).strokeBorder(border))
     }
+
+    /// For scrolling content: dragging down dismisses the iOS keyboard, and `action` runs once it is up, to scroll the field clear of it.
+    func onKeyboardShown(perform action: @escaping () -> Void) -> some View {
+        #if os(iOS)
+        scrollDismissesKeyboard(.interactively)
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidShowNotification)) { _ in action() }
+        #else
+        self
+        #endif
+    }
 }
 
 /// Text/Layout tabs (`tab`), or the orange pill segments in inspector rows.
