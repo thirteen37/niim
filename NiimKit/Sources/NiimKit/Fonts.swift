@@ -100,39 +100,6 @@ public enum GoogleFonts {
     }
 }
 
-public struct Icon: Hashable, Sendable, Identifiable {
-    public let name: String
-    public let character: Character
-    public let brand: Bool
-    public var id: String { brand ? "brand-\(name)" : name }
-}
-
-public enum FontAwesome {
-    static let base = "https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@7.3.1/"
-
-    /// Free icons, plus the [Solid, Brands] fonts to use as `TextStyle.fallbacks`.
-    /// ponytail: Solid and Brands share one fallback cascade, so a codepoint in both renders as Solid.
-    public static func load() async throws -> (icons: [Icon], fonts: [CTFontDescriptor]) {
-        func get(_ path: String) async throws -> Data {
-            try await cached("fa-7.3.1-" + path.replacingOccurrences(of: "/", with: "-")) { try await fetch(URL(string: base + path)!) }
-        }
-        let solid = icons(fromCSS: String(decoding: try await get("css/fontawesome.css"), as: UTF8.self), brand: false)
-        let brands = icons(fromCSS: String(decoding: try await get("css/brands.css"), as: UTF8.self), brand: true)
-        let fonts = [try descriptor(try await get("webfonts/fa-solid-900.woff2")), try descriptor(try await get("webfonts/fa-brands-400.woff2"))]
-        var seen = Set<String>()
-        return ((solid + brands).filter { seen.insert($0.id).inserted }, fonts)
-    }
-
-    static func icons(fromCSS css: String, brand: Bool) -> [Icon] {
-        let re = try! NSRegularExpression(pattern: #"\.fa-([a-z0-9-]+) \{\s*--fa: "\\([0-9a-f]+) ?";"#)
-        return re.matches(in: css, range: NSRange(css.startIndex..., in: css)).compactMap { m in
-            guard let name = Range(m.range(at: 1), in: css), let hex = Range(m.range(at: 2), in: css),
-                  let value = UInt32(css[hex], radix: 16), let scalar = Unicode.Scalar(value) else { return nil }
-            return Icon(name: String(css[name]), character: Character(scalar), brand: brand)
-        }
-    }
-}
-
 public func systemFontFamilies() -> [String] {
     let descs = CTFontCollectionCreateMatchingFontDescriptors(CTFontCollectionCreateFromAvailableFonts(nil)) as? [CTFontDescriptor] ?? []
     return Set(descs.compactMap { CTFontDescriptorCopyAttribute($0, kCTFontFamilyNameAttribute) as? String })
@@ -162,7 +129,7 @@ func fetch(_ url: URL) async throws -> Data {
     return data
 }
 
-private func descriptor(_ data: Data) throws -> CTFontDescriptor {
+func descriptor(_ data: Data) throws -> CTFontDescriptor {
     guard let d = CTFontManagerCreateFontDescriptorFromData(data as CFData) else { throw NiimError("Unreadable font file") }
     return d
 }

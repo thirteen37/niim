@@ -34,8 +34,10 @@ struct ContentView: View {
     @State private var copies = 1
     @State private var choice = FontChoice()
     @State private var faces: FontFaces?
-    @State private var icons: [Icon] = []
-    @State private var iconFonts: [CTFontDescriptor] = []
+    @State private var library: IconLibrary?
+    @State private var composed = ComposedIcons()
+    @State private var composedFont: CTFontDescriptor?  // draws `composed`
+    @AppStorage("composedIcons") private var composedData = Data()  // JSON ComposedIcons
     @State private var emoji: CTFontDescriptor?
     @State private var material: String?  // the loaded roll's material, in the user's language
     @State private var showFonts = false
@@ -70,13 +72,22 @@ struct ContentView: View {
         }
         .task {
             do {
-                (icons, iconFonts) = try await FontAwesome.load()
+                let icons = try await FontAwesome.load()
+                composed = (try? JSONDecoder().decode(ComposedIcons.self, from: composedData))?.purged ?? ComposedIcons()
+                composedFont = composed.font(fonts: icons.fonts)
+                library = icons
                 emoji = try await GoogleFonts.font(family: "Noto Emoji", bold: false, italic: false)
+                if let full = try? await FontAwesome.addingMetadata(to: icons) { library = full }  // without it, search by name still works
             } catch { self.error = error.localizedDescription }
         }
         .sheet(isPresented: $showFonts) { FontPicker(choice: $choice) }
         .sheet(isPresented: $showIcons) {
-            IconPicker(icons: icons, fonts: iconFonts) { texts[activeField].append(AttributedString(String($0))) }
+            if let library {
+                IconPicker(library: library, composed: composed.saved, insert: insert, save: { save($0, replacing: $1) }) { entry in
+                    composed.delete(entry)
+                    storeComposed()
+                }
+            }
         }
     }
 
@@ -301,7 +312,7 @@ struct ContentView: View {
                     Spacer()
                     Button { showIcons = true } label: { Text("Insert Icon…").padding(.horizontal, pt(12, 14)) }
                         .buttonStyle(ChipButton())
-                        .disabled(icons.isEmpty)
+                        .disabled(library == nil)
                 }
                 .padding(pt(8, 10))
                 .background(Theme.footer)
@@ -353,6 +364,26 @@ struct ContentView: View {
         .padding(.vertical, pt(11, 13))
         .overlay(alignment: .bottom) { if !last { Theme.separator.frame(height: 1) } }
     }
+
+    private func insert(_ character: Character) {
+        texts[activeField].append(AttributedString(String(character)))
+    }
+
+    /// Saves a composed icon, in place of `old` when editing one, and inserts it.
+    private func save(_ icon: ComposedIcon, replacing old: ComposedIcons.Entry?) {
+        if let old { composed.delete(old) }
+        let character = composed.add(icon)
+        composedFont = composed.font(fonts: library?.fonts ?? [])
+        storeComposed()
+        insert(character)
+    }
+
+    private func storeComposed() {
+        composedData = (try? JSONEncoder().encode(composed)) ?? composedData
+    }
+
+    /// Fonts that draw inserted icons, which no text font has.
+    private var iconFonts: [CTFontDescriptor] { (library?.fonts ?? []) + (composedFont.map { [$0] } ?? []) }
 
     private var activeField: Int { repeatText ? 0 : min(lastField, sections - 1) }
 
@@ -416,7 +447,7 @@ struct ContentView: View {
         Bitmap.label(sectionTextRuns, spec: label, orientation: orientation, style: style)
     }
 
-    /// System font with Font Awesome as fallback, so inserted icons show in the field instead of boxes.
+    /// System font with the icon fonts as fallback, so inserted icons show in the field instead of boxes.
     private var fieldFont: Font {
         let sys = CTFontCreateUIFontForLanguage(.system, pt(14, 17), nil)!
         let desc = CTFontDescriptorCreateCopyWithAttributes(CTFontCopyFontDescriptor(sys), [kCTFontCascadeListAttribute as String: iconFonts] as CFDictionary)
