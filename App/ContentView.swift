@@ -40,6 +40,7 @@ struct ContentView: View {
     @AppStorage("composedIcons") private var composedData = Data()  // JSON ComposedIcons
     @State private var emoji: CTFontDescriptor?
     @State private var material: String?  // the loaded roll's material, in the user's language
+    @State private var editorID = 0  // changing it rebuilds the text fields
     @State private var showFonts = false
     @State private var showIcons = false
     @State private var error: String?
@@ -291,6 +292,7 @@ struct ContentView: View {
                         }
                         TextEditor(text: $texts[i], selection: $selections[i])  // rich text; Return inserts a line break
                             .font(fieldFont)
+                            .id(editorID)
                             .scrollContentBackground(.hidden)
                             .frame(minHeight: pt(63, 74))
                             .focused($focused, equals: i)
@@ -367,6 +369,9 @@ struct ContentView: View {
 
     private func insert(_ character: Character) {
         texts[activeField].append(AttributedString(String(character)))
+        #if os(iOS)
+        editorID += 1  // an unfocused TextEditor ignores the change, and typing would then overwrite it
+        #endif
     }
 
     /// Saves a composed icon, in place of `old` when editing one, and inserts it.
