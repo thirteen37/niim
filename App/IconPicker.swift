@@ -186,7 +186,9 @@ struct ComposeView: View {
                 Section("Slash") { Toggle("Strike through", isOn: $icon.slash) }
                 Section("Badge") {
                     Toggle("Show badge", isOn: hasBadge)
-                    if let badge = Binding($icon.badge) {
+                    if let current = icon.badge {
+                        // Binding($icon.badge) crashes when the badge is turned off: these controls still read it on their way out
+                        let badge = Binding { icon.badge ?? current } set: { if icon.badge != nil { icon.badge = $0 } }
                         PartEditor(part: badge.part, library: library)
                         Picker("Position", selection: badge.position) {
                             ForEach(ComposedIcon.Position.allCases, id: \.self) { Text($0.label).tag($0) }

@@ -77,6 +77,7 @@ extension ComposedIcon {
             art = Self.place(art, symbol, in: full)
         }
 
+        guard !art.boundingBoxOfPath.isNull else { return nil }  // the symbol cut the whole container away
         if slash {
             let b = art.boundingBoxOfPath, side = max(b.width, b.height) / 2
             let bar = CGMutablePath()

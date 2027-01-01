@@ -135,6 +135,13 @@ func badgeSitsInItsPlace(_ position: ComposedIcon.Position) throws {
     #expect(ComposedIcon(symbol: part("")).path(fonts: dingbats) == nil)
     #expect(ComposedIcon(symbol: part(" ")).path(fonts: dingbats) == nil)
     #expect(ComposedIcons().font(fonts: dingbats) == nil)
+
+    var icon = ComposedIcon(symbol: .init(.icon(block)))  // cuts its whole container away
+    icon.container = block
+    icon.symbol.scale = 2
+    icon.slash = true
+    icon.badge = .init(.init(.icon(disc)))
+    #expect(icon.path(fonts: dingbats) == nil)
 }
 
 @Test func composedIconsBecomeGlyphs() throws {
