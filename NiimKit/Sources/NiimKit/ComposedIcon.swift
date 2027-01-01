@@ -77,15 +77,15 @@ extension ComposedIcon {
         let full = CGRect(x: 0, y: 0, width: Self.em, height: Self.em)
         guard var art = Self.outline(symbol.content, fonts: fonts, face: face(symbol)) else { return nil }
 
+        let frame = Self.frame(art, symbol.content, face: face(symbol))
         if let container, let shell = Self.outline(.icon(container), fonts: fonts).map({ Self.fillingLargeHoles(Self.fit($0, in: full)) }) {
             let edge = Self.stroke(shell, 2 * Self.line)
             let inside = shell.subtracting(filled ? edge : Self.stroke(shell, 2 * (Self.line + Self.gap)))
-            let frame = Self.frame(art, symbol.content)
             let opening = Self.opening(in: inside, aspect: frame.width / frame.height)
             art = Self.place(art, symbol, frame, in: opening)
             art = filled ? shell.subtracting(art) : shell.intersection(edge).union(art)
         } else {
-            art = Self.place(art, symbol, in: full)
+            art = Self.place(art, symbol, frame, in: full)
         }
 
         guard !art.boundingBoxOfPath.isNull else { return nil }  // the symbol cut the whole container away
@@ -106,7 +106,7 @@ extension ComposedIcon {
             case .bottomRight: CGPoint(x: b.maxX - inset, y: b.minY + inset)
             case .center: CGPoint(x: b.midX, y: b.midY)
             }
-            let placed = Self.place(mark, badge.part, Self.frame(mark, badge.part.content),
+            let placed = Self.place(mark, badge.part, Self.frame(mark, badge.part.content, face: face(badge.part)),
                                     in: CGRect(x: center.x - side / 2, y: center.y - side / 2, width: side, height: side))
             art = art.subtracting(placed.union(Self.stroke(placed, 2 * Self.gap))).union(placed)
         }
@@ -118,6 +118,10 @@ extension ComposedIcon {
         return art.copy(using: &t)
     }
 
+    private static func textFont(_ face: CTFontDescriptor?) -> CTFont? {
+        face.map { CTFontCreateWithFontDescriptor($0, em, nil) } ?? CTFontCreateUIFontForLanguage(.emphasizedSystem, em, nil)
+    }
+
     /// The glyph or text at its natural proportions, as non-overlapping contours.
     private static func outline(_ content: Content, fonts: [CTFontDescriptor], face: CTFontDescriptor? = nil) -> CGPath? {
         let string: String, font: CTFont
@@ -126,7 +130,7 @@ extension ComposedIcon {
             guard let desc = fonts.indices.contains(g.brand ? 1 : 0) ? fonts[g.brand ? 1 : 0] : nil else { return nil }
             (string, font) = (g.character, CTFontCreateWithFontDescriptor(desc, em, nil))
         case .text(let s):
-            guard let bold = face.map({ CTFontCreateWithFontDescriptor($0, em, nil) }) ?? CTFontCreateUIFontForLanguage(.emphasizedSystem, em, nil) else { return nil }
+            guard let bold = textFont(face) else { return nil }
             (string, font) = (String(s.prefix(maxText)), bold)
         }
         let line = CTLineCreateWithAttributedString(NSAttributedString(string: string, attributes: [.init(kCTFontAttributeName as String): font]))
@@ -171,7 +175,8 @@ extension ComposedIcon {
 
     /// What to centre: a drawing's bounds, widened for text so its middle is nearer the bulk of the ink.
     /// By its bounds alone a 1 looks too far right; by its ink alone an L does.
-    static func frame(_ path: CGPath, _ content: Content) -> CGRect {
+    /// Also at least as tall as a small letter, so that dashes, commas and periods aren't blown up.
+    static func frame(_ path: CGPath, _ content: Content, face: CTFontDescriptor?) -> CGRect {
         let b = path.boundingBoxOfPath, n = 128
         guard case .text = content, let ink = raster(path, cell: CGSize(width: b.width / CGFloat(n), height: b.height / CGFloat(n)), width: n, height: n) else { return b }
         var total = 0.0, moment = 0.0
@@ -181,7 +186,9 @@ extension ComposedIcon {
         }
         guard total > 0 else { return b }
         let shift = (moment / total / Double(n) - 0.5) * b.width / 2  // halfway to the ink's centre: all the way overdoes L and J
+        let letter = textFont(face).map(CTFontGetXHeight) ?? 0  // not the cap height: lowercase and old-style digits would shrink
         return CGRect(x: shift < 0 ? b.minX + 2 * shift : b.minX, y: b.minY, width: b.width + 2 * abs(shift), height: b.height)
+            .insetBy(dx: 0, dy: min(0, (b.height - letter) / 2))
     }
 
     /// How much of each cell a shape covers, 0...255, from the bottom left of its bounds; the top row comes first.

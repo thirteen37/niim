@@ -90,6 +90,23 @@ private func draws(_ icon: ComposedIcon, at p: CGPoint) throws -> Bool {
     for b in [one, zero, l] { #expect(room.insetBy(dx: 60, dy: 60).contains(b)) }
 }
 
+@Test func smallSymbolsStaySmall() throws {
+    let shell = try #require(ComposedIcon(symbol: .init(.icon(block))).path(fonts: dingbats)), room = shell.boundingBoxOfPath
+    func cutout(_ text: String) throws -> CGRect {
+        var icon = ComposedIcon(symbol: part(text))
+        icon.container = block
+        return shell.subtracting(try #require(icon.path(fonts: dingbats))).boundingBoxOfPath
+    }
+    let letter = try cutout("x")
+    for text in [".", ",", "-", "'"] {
+        let b = try cutout(text)
+        #expect(b.height < letter.height * 0.7 && b.width < letter.width * 0.8, "\(text)")
+        #expect(abs(b.midX - room.midX) < 20 && abs(b.midY - room.midY) < 20, "\(text)")
+        let bare = try #require(ComposedIcon(symbol: part(text)).path(fonts: dingbats)).boundingBoxOfPath
+        #expect(bare.height < ComposedIcon.em * 0.7, "\(text)")  // without a container too
+    }
+}
+
 @Test func outlinedContainersStayClearOfTheSymbol() throws {
     var icon = ComposedIcon(symbol: .init(.icon(block)))
     icon.container = block
