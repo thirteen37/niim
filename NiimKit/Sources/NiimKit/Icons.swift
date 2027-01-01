@@ -126,7 +126,7 @@ public enum FontAwesome {
 public actor IconSearch {
     /// Mean similarity (0...1) between the query's words and an icon's closest words.
     /// ponytail: tuned by eye; raise it if unrelated icons turn up
-    static let threshold: Float = 0.55
+    static let threshold: Float = 0.5
     static let maxRelated = 48
     private static let stopWords: Set = ["a", "an", "and", "at", "by", "for", "from", "i", "in", "is", "it", "my", "of", "on", "or",
                                          "some", "something", "that", "the", "this", "thing", "things", "to", "with", "you", "your"]
@@ -136,7 +136,7 @@ public actor IconSearch {
     private let embed: (String) -> [Double]?
     private lazy var vectors: [String: [Float]] = {
         var out: [String: [Float]] = [:]
-        for word in Set(words.joined()) { out[word] = vector(word) }
+        for word in Set(words.joined()).subtracting(Self.stopWords) { out[word] = vector(word) }
         return out
     }()
 
@@ -168,11 +168,13 @@ public actor IconSearch {
         let meaningful = tokens.filter { !Self.stopWords.contains($0) }
         guard !meaningful.isEmpty else { return literal.map { icons[$0.index] } }
         let similar = meaningful.map(similarities)
-        let related = rest.map { i in
-            (score: similar.reduce(Float(0)) { sum, s in sum + (words[i].compactMap { s[$0] }.max() ?? 0) } / Float(similar.count), index: i)
+        var related: [(score: Float, index: Int)] = []
+        for i in rest {
+            let closest: [Float] = similar.map { s in words[i].compactMap { s[$0] }.max() ?? 0 }
+            let score = closest.reduce(0, +) / Float(closest.count)
+            if score >= Self.threshold { related.append((score, i)) }
         }
-        .filter { $0.score >= Self.threshold }
-        .sorted { $0.score != $1.score ? $0.score > $1.score : $0.index < $1.index }
+        related.sort { $0.score != $1.score ? $0.score > $1.score : $0.index < $1.index }
         return literal.map { icons[$0.index] } + related.prefix(Self.maxRelated).map { icons[$0.index] }
     }
 

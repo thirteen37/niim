@@ -29,6 +29,12 @@ private func fakeVector(_ word: String) -> [Double]? {
     #expect(await search.results(for: "qwzx").isEmpty)
 }
 
+@Test func ignoresFillerInSearchWords() async {
+    let icons = [Icon(name: "turn-to-dots", character: "a", brand: false, terms: [])]
+    let search = IconSearch(icons: icons) { ["to": [1, 0], "later": [1, 0]][$0] }
+    #expect(await search.results(for: "later").isEmpty)
+}
+
 @Test func findsIconsByMeaningWithApplesEmbedding() async {
     let search = IconSearch(icons: sample)
     #expect(await search.results(for: "ocean").map(\.name).contains("fish"))
@@ -69,6 +75,20 @@ private func draws(_ icon: ComposedIcon, at p: CGPoint) throws -> Bool {
     icon.filled = false
     #expect(try draws(icon, at: middle) && draws(icon, at: edge))
     #expect(try !draws(icon, at: CGPoint(x: 110, y: 375)))  // clear between outline and symbol
+}
+
+@Test func outlinedContainersStayClearOfTheSymbol() throws {
+    var icon = ComposedIcon(symbol: .init(.icon(block)))
+    icon.container = block
+    icon.filled = false
+    #expect(try draws(icon, at: CGPoint(x: 35, y: 375)) && !draws(icon, at: CGPoint(x: 100, y: 375)) && draws(icon, at: CGPoint(x: 150, y: 375)))
+}
+
+@Test func symbolGoesInAContainersLargeHole() throws {
+    var icon = ComposedIcon(symbol: .init(.icon(block)))
+    icon.container = ComposedIcon.Glyph(character: "❑")  // hollow, like the label on Font Awesome's jar
+    icon.filled = false
+    #expect(try draws(icon, at: CGPoint(x: 450, y: 420)))
 }
 
 @Test func slashCutsAGapEitherSide() throws {

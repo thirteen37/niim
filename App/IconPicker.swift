@@ -131,18 +131,18 @@ struct ComposedIconView: View {
     let fonts: [CTFontDescriptor]
 
     private struct Outline: Shape {
-        let glyph: CGPath
+        let glyph: Path
 
         func path(in rect: CGRect) -> Path {
-            let b = glyph.boundingBoxOfPath, scale = min(rect.width / b.width, rect.height / b.height)
-            return Path(glyph).applying(CGAffineTransform(translationX: rect.midX, y: rect.midY)
+            let b = glyph.cgPath.boundingBoxOfPath, scale = min(rect.width / b.width, rect.height / b.height)
+            return glyph.applying(CGAffineTransform(translationX: rect.midX, y: rect.midY)
                 .scaledBy(x: scale, y: -scale)  // glyphs are y-up
                 .translatedBy(x: -b.midX, y: -b.midY))
         }
     }
 
     var body: some View {
-        if let glyph = icon.path(fonts: fonts) { Outline(glyph: glyph) } else { Color.clear }
+        if let glyph = icon.path(fonts: fonts) { Outline(glyph: Path(glyph)) } else { Color.clear }
     }
 }
 

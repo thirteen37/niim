@@ -67,9 +67,10 @@ extension ComposedIcon {
         let full = CGRect(x: 0, y: 0, width: Self.em, height: Self.em)
         guard var art = Self.outline(symbol.content, fonts: fonts) else { return nil }
 
-        if let container, let shell = Self.outline(.icon(container), fonts: fonts).map({ Self.fit($0, in: full) }) {
+        if let container, let shell = Self.outline(.icon(container), fonts: fonts).map({ Self.fillingLargeHoles(Self.fit($0, in: full)) }) {
             let edge = Self.stroke(shell, 2 * Self.line)
-            let opening = Self.opening(in: shell.subtracting(edge), aspect: art.boundingBoxOfPath.width / art.boundingBoxOfPath.height)
+            let inside = shell.subtracting(filled ? edge : Self.stroke(shell, 2 * (Self.line + Self.gap)))
+            let opening = Self.opening(in: inside, aspect: art.boundingBoxOfPath.width / art.boundingBoxOfPath.height)
             art = Self.place(art, symbol, in: opening)
             art = filled ? shell.subtracting(art) : shell.intersection(edge).union(art)
         } else {
@@ -133,6 +134,16 @@ extension ComposedIcon {
     }
 
     private static func fit(_ path: CGPath, in box: CGRect) -> CGPath { place(path, nil, in: box) }
+
+    /// Without holes big enough to be where a symbol belongs, like the label on a jar. Small ones, like a tag's, stay.
+    private static func fillingLargeHoles(_ path: CGPath) -> CGPath {
+        let b = path.boundingBoxOfPath
+        let around = CGPath(rect: b.insetBy(dx: -10, dy: -10), transform: nil).subtracting(path).componentsSeparated()
+        return around.reduce(path) { out, part in
+            let hole = part.boundingBoxOfPath
+            return b.contains(hole) && hole.width * hole.height > b.width * b.height / 10 ? out.union(part) : out
+        }
+    }
 
     /// Centred in `box` at the largest size that fits, then adjusted by `part`.
     private static func place(_ path: CGPath, _ part: Part?, in box: CGRect) -> CGPath {
