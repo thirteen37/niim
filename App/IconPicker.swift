@@ -158,6 +158,7 @@ struct ComposeView: View {
     let done: (ComposedIcon) -> Void
     @State private var choosingContainer = false
     @State private var error: String?
+    @FocusState private var typing: String?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -168,42 +169,44 @@ struct ComposeView: View {
                 .padding(20)
                 .background(.white)
             Divider()
-            Form {
-                if let error { Text(error).foregroundStyle(.red) }
-                Section("Symbol") { PartEditor(part: $icon.symbol, library: library) }
-                Section("Container") {
-                    ScrollView(.horizontal) {
-                        HStack {
-                            containerButton(nil) { Text("None") }
-                            ForEach(containerChoices) { choice in
-                                containerButton(.init(choice)) {
-                                    Text(String(choice.character))
-                                        .font(Font(CTFontCreateWithFontDescriptor(library.fonts[choice.brand ? 1 : 0], 20, nil)))
-                                        .accessibilityLabel(choice.name)
+            ScrollViewReader { proxy in
+                Form {
+                    if let error { Text(error).foregroundStyle(.red) }
+                    Section("Symbol") { PartEditor(name: "symbol", part: $icon.symbol, library: library, typing: $typing) }
+                    Section("Container") {
+                        ScrollView(.horizontal) {
+                            HStack {
+                                containerButton(nil) { Text("None") }
+                                ForEach(containerChoices) { choice in
+                                    containerButton(.init(choice)) {
+                                        Text(String(choice.character))
+                                            .font(Font(CTFontCreateWithFontDescriptor(library.fonts[choice.brand ? 1 : 0], 20, nil)))
+                                            .accessibilityLabel(choice.name)
+                                    }
                                 }
+                                Button("Other…") { choosingContainer = true }.buttonStyle(ChipButton())
                             }
-                            Button("Other…") { choosingContainer = true }.buttonStyle(ChipButton())
+                            .padding(.vertical, 2)
                         }
-                        .padding(.vertical, 2)
+                        if icon.container != nil { Toggle("Filled", isOn: $icon.filled) }
                     }
-                    if icon.container != nil { Toggle("Filled", isOn: $icon.filled) }
-                }
-                Section("Slash") { Toggle("Strike through", isOn: $icon.slash) }
-                Section("Badge") {
-                    Toggle("Show badge", isOn: hasBadge)
-                    if let current = icon.badge {
-                        // Binding($icon.badge) crashes when the badge is turned off: these controls still read it on their way out
-                        let badge = Binding { icon.badge ?? current } set: { if icon.badge != nil { icon.badge = $0 } }
-                        PartEditor(part: badge.part, library: library)
-                        Picker("Position", selection: badge.position) {
-                            ForEach(ComposedIcon.Position.allCases, id: \.self) { Text($0.label).tag($0) }
+                    Section("Slash") { Toggle("Strike through", isOn: $icon.slash) }
+                    Section("Badge") {
+                        Toggle("Show badge", isOn: hasBadge)
+                        if let current = icon.badge {
+                            // Binding($icon.badge) crashes when the badge is turned off: these controls still read it on their way out
+                            let badge = Binding { icon.badge ?? current } set: { if icon.badge != nil { icon.badge = $0 } }
+                            PartEditor(name: "badge", part: badge.part, library: library, typing: $typing)
+                            Picker("Position", selection: badge.position) {
+                                ForEach(ComposedIcon.Position.allCases, id: \.self) { Text($0.label).tag($0) }
+                            }
+                            Toggle("Large", isOn: badge.large)
                         }
-                        Toggle("Large", isOn: badge.large)
                     }
                 }
+                .formStyle(.grouped)
+                .keyboardControls(typing: typing != nil) { typing = nil } shown: { withAnimation { proxy.scrollTo(typing, anchor: .center) } }
             }
-            .formStyle(.grouped)
-            .scrollDismissesKeyboard(.interactively)
         }
         .navigationTitle("Compose Icon")
         .toolbar {
@@ -247,11 +250,12 @@ struct ComposeView: View {
 private struct PartEditor: View {
     private enum Kind: String, CaseIterable { case icon, text }
 
+    let name: String
     @Binding var part: ComposedIcon.Part
     let library: IconLibrary
+    let typing: FocusState<String?>.Binding  // the `name` of the part whose text has the keyboard
     @State private var choosing = false
     @State private var choosingFont = false
-    @FocusState private var typing: Bool
 
     var body: some View {
         Picker("Use", selection: kind) {
@@ -265,12 +269,10 @@ private struct PartEditor: View {
             }
             .sheet(isPresented: $choosing) { IconChooser(library: library) { part.content = .icon(.init($0)) } }
         case .text:
-            HStack {
-                TextField("Letters or numbers", text: text, prompt: Text("Up to \(ComposedIcon.maxText)")).focused($typing)
-                #if os(iOS)  // not a keyboard toolbar: with one, the form leaves the badge's field behind the keyboard
-                if typing { Button("Done") { typing = false }.buttonStyle(.borderless) }
-                #endif
-            }
+            TextField("Letters or numbers", text: text, prompt: Text("Up to \(ComposedIcon.maxText)"))
+                .submitLabel(.done)
+                .focused(typing, equals: name)
+                .id(name)
             LabeledContent("Font") {
                 HStack {
                     if part.font != nil { Button("Use Default") { part.font = nil }.buttonStyle(.borderless) }

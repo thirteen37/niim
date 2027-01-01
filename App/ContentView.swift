@@ -42,12 +42,12 @@ struct ContentView: View {
     @State private var error: String?
     @FocusState private var focused: Int?
     @State private var lastField = 0
+    @State private var previewSize = CGSize.zero  // of the label in the preview card
 
     var body: some View {
         GeometryReader { geo in
             if geo.size.width >= 820 { wide } else { compact }
         }
-        .scrollDismissesKeyboard(.interactively)
         .background(Theme.window)
         .foregroundStyle(Theme.ink)
         .tint(Theme.accent)
@@ -144,7 +144,7 @@ struct ContentView: View {
             .overlay(alignment: .trailing) { Theme.hairline.frame(width: 1) }
             VStack(spacing: 0) {
                 Segmented(selection: $pane, tab: true).padding([.top, .horizontal], 16)
-                ScrollView { panes.padding(16) }
+                ScrollView { panes.padding(16) }.scrollDismissesKeyboard(.interactively)
             }
             .frame(width: 348)
             .background(Theme.inspector)
@@ -159,48 +159,62 @@ struct ContentView: View {
                 pulseDot(6)
                 Text(printer.status).font(.system(size: 11.5)).foregroundStyle(Theme.tertiary)
                 Spacer()
-                #if os(iOS)
-                if focused != nil {  // up here because a keyboard toolbar floats over Insert Icon
-                    Button { focused = nil } label: {
-                        Text("Done").font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.accentInk)
-                            .padding(12).contentShape(.rect)
-                    }
-                    .buttonStyle(.plain)
-                    .padding(-12)  // a full-sized touch target in a slim header
-                } else {  // the Mac has NIIM → About NIIM
-                    Text("v" + (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""))
-                        .font(.system(size: 11.5)).foregroundStyle(Theme.caption)
-                }
+                #if os(iOS)  // the Mac has NIIM → About NIIM
+                Text("v" + (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""))
+                    .font(.system(size: 11.5)).foregroundStyle(Theme.caption)
                 #endif
             }
             .padding(.horizontal, 18).padding(.vertical, 8)
             .background(Theme.stage)
             .overlay(alignment: .bottom) { Theme.barLine.frame(height: 1) }
-            ScrollView {
-                VStack(spacing: 16) {
-                    previewCard(note: true)
-                    Segmented(selection: $pane, tab: true)
-                    panes
-                }
-                .padding(16)
-            }
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 10) {
-                    if printer.isReady {
-                        Nudge(title: "Copies", value: $copies, range: 1...99, label: "×\(copies)", labelBetween: true,
-                              side: pt(24, 44), fill: .white, fontSize: pt(13, 16))
-                        printButton(fullWidth: true)
-                    } else {  // there is no printing without connecting
-                        Button { printer.connect() } label: { Text("Connect").frame(maxWidth: .infinity) }
-                            .buttonStyle(FilledButton())
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(spacing: 16) {
+                        previewCard(note: true)
+                        Segmented(selection: $pane, tab: true)
+                        panes
                     }
+                    .padding(16)
                 }
-                errorLine
+                .keyboardControls(typing: typing) { focused = nil } shown: { reveal(proxy) }
+                .onChange(of: focused) { if typing { reveal(proxy) } }
             }
-            .padding(.horizontal, 16).padding(.vertical, 12)
-            .background(Theme.stage)
-            .overlay(alignment: .top) { Theme.barLine.frame(height: 1) }
+            if !typing { printBar }
         }
+    }
+
+    /// Whether the iOS keyboard is taking the room of the print bar.
+    private var typing: Bool {
+        #if os(iOS)
+        focused != nil
+        #else
+        false
+        #endif
+    }
+
+    /// Scrolls the field being typed in above the keyboard, with the buttons under it when it is the last.
+    private func reveal(_ proxy: ScrollViewProxy) {
+        guard let focused else { return }
+        withAnimation { proxy.scrollTo(repeatText || focused == sections - 1 ? "format" : "section \(focused)", anchor: .bottom) }
+    }
+
+    private var printBar: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 10) {
+                if printer.isReady {
+                    Nudge(title: "Copies", value: $copies, range: 1...99, label: "×\(copies)", labelBetween: true,
+                          side: pt(24, 44), fill: .white, fontSize: pt(13, 16))
+                    printButton(fullWidth: true)
+                } else {  // there is no printing without connecting
+                    Button { printer.connect() } label: { Text("Connect").frame(maxWidth: .infinity) }
+                        .buttonStyle(FilledButton())
+                }
+            }
+            errorLine
+        }
+        .padding(.horizontal, 16).padding(.vertical, 12)
+        .background(Theme.stage)
+        .overlay(alignment: .top) { Theme.barLine.frame(height: 1) }
     }
 
     /// The real bitmap inside a dashed tape edge at the label's true proportions.
@@ -218,29 +232,30 @@ struct ContentView: View {
             .font(.system(size: pt(11, 10.5), weight: .semibold)).textCase(.uppercase).tracking(1).foregroundStyle(Theme.tertiary)
             if let image = bitmap(spec).cgImage {
                 let feed = (spec.lengthMm + spec.tailMm) / spec.lengthMm  // a cable tail extends the label along the feed
-                GeometryReader { geo in
-                    let mm = (portrait ? geo.size.height : geo.size.width) / (spec.lengthMm + spec.tailMm)  // points per mm along the feed
-                    let tailAcross = (portrait ? geo.size.width : geo.size.height) * Self.cableTailWidthMm / spec.widthMm
-                    let radius = min(pt(12, 13), 1.2 * mm)
-                    let dashed = StrokeStyle(lineWidth: 1.5, dash: [5, 3])
-                    let panels = Panels(folds: spec.foldsMm.map { $0 / spec.lengthMm }, vertical: portrait, radius: radius)
-                    (portrait ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout(spacing: 0))) {
-                        Image(decorative: image, scale: 1)
-                            .interpolation(.none)
-                            .resizable()
-                            .blendMode(printer.rfid?.labelType == 5 ? .multiply : .normal)  // transparent roll: blank areas show the hatch
-                            .background { if printer.rfid?.labelType == 5 { Hatch() } }
-                            .compositingGroup()
-                            .clipShape(panels)
-                            .overlay(panels.stroke(Theme.disabled, style: dashed))
-                        if spec.tailMm > 0 {  // narrower, centred and unprintable, so drawn empty
-                            RoundedRectangle(cornerRadius: radius / 2)
-                                .fill(Theme.track)
-                                .overlay(RoundedRectangle(cornerRadius: radius / 2).strokeBorder(Theme.disabled, style: dashed))
-                                .frame(width: portrait ? tailAcross : spec.tailMm * mm, height: portrait ? spec.tailMm * mm : tailAcross)
-                        }
+                let mm = (portrait ? previewSize.height : previewSize.width) / (spec.lengthMm + spec.tailMm)  // points per mm along the feed
+                let tailAcross = (portrait ? previewSize.width : previewSize.height) * Self.cableTailWidthMm / spec.widthMm
+                let radius = min(pt(12, 13), 1.2 * mm)
+                let dashed = StrokeStyle(lineWidth: 1.5, dash: [5, 3])
+                let panels = Panels(folds: spec.foldsMm.map { $0 / spec.lengthMm }, vertical: portrait, radius: radius)
+                (portrait ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout(spacing: 0))) {
+                    Image(decorative: image, scale: 1)
+                        .interpolation(.none)
+                        .resizable()
+                        .blendMode(printer.rfid?.labelType == 5 ? .multiply : .normal)  // transparent roll: blank areas show the hatch
+                        .background { if printer.rfid?.labelType == 5 { Hatch() } }
+                        .compositingGroup()
+                        .clipShape(panels)
+                        .overlay(panels.stroke(Theme.disabled, style: dashed))
+                    if spec.tailMm > 0 {  // narrower, centred and unprintable, so drawn empty
+                        RoundedRectangle(cornerRadius: radius / 2)
+                            .fill(Theme.track)
+                            .overlay(RoundedRectangle(cornerRadius: radius / 2).strokeBorder(Theme.disabled, style: dashed))
+                            .frame(width: portrait ? tailAcross : spec.tailMm * mm, height: portrait ? spec.tailMm * mm : tailAcross)
                     }
                 }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                // not a GeometryReader: one in here stops the page from making room for the iOS keyboard
+                .onGeometryChange(for: CGSize.self) { $0.size } action: { previewSize = $0 }
                 .aspectRatio(portrait ? CGFloat(image.width) / (CGFloat(image.height) * feed)
                                       : CGFloat(image.width) * feed / CGFloat(image.height), contentMode: .fit)
                 .frame(height: portrait ? pt(300, 260) : nil)
@@ -313,6 +328,7 @@ struct ContentView: View {
                             #endif
                     }
                     .padding(.vertical, pt(12, 14)).padding(.horizontal, pt(13, 14))
+                    .id("section \(i)")
                 }
                 HStack(spacing: pt(6, 8)) {
                     // the app has no Format menu, so the editor's own ⌘B/I/U do nothing; route them through format()
@@ -328,6 +344,7 @@ struct ContentView: View {
                         .disabled(library == nil)
                 }
                 .padding(pt(8, 10))
+                .id("format")
                 .background(Theme.footer)
                 .overlay(alignment: .top) { Theme.separator.frame(height: 1) }
             }

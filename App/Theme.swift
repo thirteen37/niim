@@ -47,6 +47,25 @@ extension View {
         background(fill, in: .rect(cornerRadius: radius))
             .overlay(RoundedRectangle(cornerRadius: radius).strokeBorder(border))
     }
+
+    /// For scrolling content: Done above the iOS keyboard while `typing`, or drag down to dismiss it.
+    /// `shown` runs once the keyboard is up, to scroll the field clear of it.
+    /// A bar and not a keyboard toolbar, so that the content gets room to scroll clear of it.
+    func keyboardControls(typing: Bool, done: @escaping () -> Void, shown: @escaping () -> Void) -> some View {
+        #if os(iOS)
+        scrollDismissesKeyboard(.interactively)
+            .safeAreaBar(edge: .bottom) {
+                if typing {
+                    Button("Done", action: done).buttonStyle(.glass).controlSize(.large)
+                        .frame(maxWidth: .infinity, alignment: .trailing)
+                        .padding(.horizontal, 16).padding(.vertical, 8)
+                }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidShowNotification)) { _ in shown() }
+        #else
+        self
+        #endif
+    }
 }
 
 /// Text/Layout tabs (`tab`), or the orange pill segments in inspector rows.
