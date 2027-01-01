@@ -205,10 +205,13 @@ struct ComposeView: View {
                     }
                 }
                 .formStyle(.grouped)
-                .keyboardControls(typing: typing != nil) { typing = nil } shown: { withAnimation { proxy.scrollTo(typing, anchor: .center) } }
+                .onKeyboardShown { withAnimation { proxy.scrollTo(typing, anchor: .center) } }
             }
         }
         .navigationTitle("Compose Icon")
+        #if os(iOS)
+        .interactiveDismissDisabled(typing != nil)  // or dragging down from the preview closes the sheet, not the keyboard, and loses the icon
+        #endif
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
                 Button("Insert") { done(icon) }.disabled(icon.path(fonts: library.fonts, text: textFaces) == nil)

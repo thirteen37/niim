@@ -176,7 +176,7 @@ struct ContentView: View {
                     }
                     .padding(16)
                 }
-                .keyboardControls(typing: typing) { focused = nil } shown: { reveal(proxy) }
+                .onKeyboardShown { reveal(proxy) }
                 .onChange(of: focused) { if typing { reveal(proxy) } }
             }
             if !typing { printBar }
